@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>K1 Sync</title>
+<style>
+@font-face { font-family: "Vazirmatn"; font-weight: 400; src: url("/static/Vazirmatn-Regular.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "Vazirmatn"; font-weight: 700; src: url("/static/Vazirmatn-Bold.woff2") format("woff2"); font-display: swap; }
+:root {
+  --bg: #f6faf9; --surface: #ffffff; --surface-2: #e9f1ef; --text: #131c1b; --muted: #54625f;
+  --primary: #00695c; --on-primary: #ffffff; --primary-soft: #b2dfdb; --danger: #ba1a1a; --border: #cfdcd9;
+  --r-card: 20px; --r-ctl: 12px; color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1514; --surface: #162120; --surface-2: #1f2d2b; --text: #e3ede9; --muted: #a3b3af;
+    --primary: #4db6ac; --on-primary: #00201c; --primary-soft: #004d43; --danger: #ffb4ab; --border: #2c3d3a;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg); color: var(--text);
+  font-family: "Vazirmatn", Tahoma, system-ui, sans-serif; line-height: 1.9; font-size: 16px;
+}
+main { max-width: 760px; margin: 0 auto; padding: 24px 16px 40px; display: grid; gap: 16px; }
+h1 { margin: 0; font-size: 28px; line-height: 1.5; }
+h2 { margin: 0; font-size: 18px; }
+.sub { margin: 0; color: var(--muted); font-size: 14px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); padding: 20px; display: grid; gap: 12px; }
+button {
+  font: inherit; cursor: pointer; border: 0; border-radius: var(--r-ctl); padding: 10px 20px;
+  background: var(--primary); color: var(--on-primary); white-space: nowrap; min-height: 44px;
+}
+button.tonal { background: var(--surface-2); color: var(--text); }
+button:disabled { opacity: .5; cursor: default; }
+input[type=password] {
+  font: inherit; padding: 10px 14px; border-radius: var(--r-ctl); min-height: 44px; width: 100%;
+  border: 1px solid var(--border); background: var(--bg); color: var(--text); direction: ltr; text-align: left;
+}
+.drop {
+  border: 2px dashed var(--border); border-radius: var(--r-card); padding: 28px 16px; text-align: center;
+  display: grid; gap: 10px; justify-items: center; transition: background .15s, border-color .15s;
+}
+.drop.over { background: var(--primary-soft); border-color: var(--primary); }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.list { display: grid; gap: 8px; }
+.item { background: var(--surface-2); border-radius: var(--r-ctl); padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.item .name { overflow-wrap: anywhere; font-weight: 700; }
+.item .meta { color: var(--muted); font-size: 13px; }
+a.dl { color: var(--on-primary); background: var(--primary); text-decoration: none; border-radius: var(--r-ctl); padding: 8px 16px; white-space: nowrap; }
+.bar { height: 8px; border-radius: 8px; background: var(--border); overflow: hidden; margin-top: 6px; }
+.bar > i { display: block; height: 100%; width: 0; background: var(--primary); transition: width .1s; }
+.err { color: var(--danger); }
+.hidden { display: none !important; }
+footer { text-align: center; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>K1 Sync</h1>
+    <p class="sub">انتقال فایل بین گوشی و کامپیوتر در شبکهٔ محلی</p>
+  </header>
+
+  <section class="card hidden" id="pinCard">
+    <h2>کد دسترسی</h2>
+    <p class="sub">برای ادامه، کد دسترسی (PIN) تنظیم‌شده روی گوشی را وارد کنید.</p>
+    <input type="password" id="pinInput" autocomplete="off" aria-label="کد دسترسی">
+    <div class="row">
+      <span class="err" id="pinError" role="alert"></span>
+      <button id="pinButton" type="button">ورود</button>
+    </div>
+  </section>
+
+  <div id="app">
+    <section class="card">
+      <h2>ارسال به گوشی</h2>
+      <div class="drop" id="drop">
+        <span>فایل‌ها را اینجا رها کنید یا انتخاب کنید</span>
+        <button type="button" id="pick">انتخاب فایل</button>
+        <input type="file" id="file" multiple hidden>
+      </div>
+      <div class="list" id="uploads"></div>
+    </section>
+
+    <section class="card" style="margin-top:16px">
+      <div class="row">
+        <h2>فایل‌های روی گوشی</h2>
+        <button type="button" class="tonal" id="reload">بازخوانی</button>
+      </div>
+      <div class="list" id="files"></div>
+    </section>
+  </div>
+
+  <footer>کیوان عدیلی</footer>
+</main>
+
+<script>
+"use strict";
+const BASE = "__BASE__";
+const $ = (id) => document.getElementById(id);
+
+const faDigits = (s) => String(s).replace(/\d/g, (d) => "۰۱۲۳۴۵۶۷۸۹"[d]);
+function fmtSize(bytes) {
+  const units = ["بایت", "کیلوبایت", "مگابایت", "گیگابایت"];
+  let v = bytes, i = 0;
+  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+  const n = i === 0 ? String(bytes) : v.toFixed(1).replace(".", "٫");
+  return faDigits(n) + " " + units[i];
+}
+
+function el(tag, props, ...children) {
+  const node = document.createElement(tag);
+  Object.assign(node, props || {});
+  for (const c of children) node.append(c);
+  return node;
+}
+
+function showPin(show) {
+  $("pinCard").classList.toggle("hidden", !show);
+  $("app").classList.toggle("hidden", show);
+  if (show) $("pinInput").focus();
+}
+
+async function loadFiles() {
+  let res;
+  try {
+    res = await fetch(BASE + "/api/files", { cache: "no-store" });
+  } catch (e) {
+    $("files").replaceChildren(el("span", { className: "err", textContent: "ارتباط با گوشی برقرار نیست." }));
+    return;
+  }
+  if (res.status === 401) { showPin(true); return; }
+  showPin(false);
+  const files = await res.json();
+  const box = $("files");
+  if (!files.length) {
+    box.replaceChildren(el("span", { className: "sub", textContent: "فایلی روی گوشی نیست. با «افزودن فایل» در برنامهٔ گوشی اضافه کنید." }));
+    return;
+  }
+  box.replaceChildren(...files.map((f) =>
+    el("div", { className: "item" },
+      el("div", {},
+        el("div", { className: "name", textContent: f.name }),
+        el("div", { className: "meta", textContent: fmtSize(f.size) })),
+      el("a", { className: "dl", href: f.url, textContent: "دانلود" }))));
+}
+
+function uploadOne(file, row) {
+  return new Promise((resolve) => {
+    const bar = row.querySelector("i");
+    const meta = row.querySelector(".meta");
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", BASE + "/api/upload?name=" + encodeURIComponent(file.name));
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) {
+        const p = Math.round((e.loaded / e.total) * 100);
+        bar.style.width = p + "%";
+        meta.textContent = faDigits(p) + "٪ از " + fmtSize(file.size);
+      }
+    };
+    xhr.onload = () => {
+      if (xhr.status === 200) {
+        bar.style.width = "100%";
+        meta.textContent = "ارسال شد · " + fmtSize(file.size);
+      } else if (xhr.status === 401) {
+        meta.textContent = "ابتدا کد دسترسی را وارد کنید.";
+        meta.classList.add("err");
+        showPin(true);
+      } else {
+        let msg = "ارسال ناموفق بود.";
+        try { msg = JSON.parse(xhr.responseText).error || msg; } catch (_) {}
+        meta.textContent = msg;
+        meta.classList.add("err");
+      }
+      resolve();
+    };
+    xhr.onerror = () => {
+      meta.textContent = "ارتباط قطع شد.";
+      meta.classList.add("err");
+      resolve();
+    };
+    xhr.send(file);
+  });
+}
+
+async function uploadAll(fileList) {
+  const files = Array.from(fileList);
+  if (!files.length) return;
+  const box = $("uploads");
+  const rows = files.map((f) => {
+    const row = el("div", { className: "item" },
+      el("div", { style: "flex:1" },
+        el("div", { className: "name", textContent: f.name }),
+        el("div", { className: "meta", textContent: "در صف…" }),
+        el("div", { className: "bar" }, el("i"))));
+    box.prepend(row);
+    return row;
+  });
+  for (let i = 0; i < files.length; i++) await uploadOne(files[i], rows[i]);
+  loadFiles();
+}
+
+async function unlock() {
+  $("pinError").textContent = "";
+  $("pinButton").disabled = true;
+  try {
+    const res = await fetch(BASE + "/api/unlock", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pin: $("pinInput").value }),
+    });
+    if (res.ok) { $("pinInput").value = ""; await loadFiles(); return; }
+    let msg = "ورود ناموفق بود.";
+    try { msg = (await res.json()).error || msg; } catch (_) {}
+    $("pinError").textContent = msg;
+  } catch (e) {
+    $("pinError").textContent = "ارتباط با گوشی برقرار نیست.";
+  } finally {
+    $("pinButton").disabled = false;
+  }
+}
+
+const drop = $("drop"), input = $("file");
+$("pick").addEventListener("click", () => input.click());
+input.addEventListener("change", () => { uploadAll(input.files); input.value = ""; });
+["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", (e) => uploadAll(e.dataTransfer.files));
+$("reload").addEventListener("click", loadFiles);
+$("pinButton").addEventListener("click", unlock);
+$("pinInput").addEventListener("keydown", (e) => { if (e.key === "Enter") unlock(); });
+
+loadFiles();
+</script>
+</body>
+</html>
