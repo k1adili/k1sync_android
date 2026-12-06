@@ -42,7 +42,7 @@ object TransferStorage {
     fun newTempFile(dir: File): File {
         val tmpDir = File(dir, TMP_DIR)
         tmpDir.mkdirs()
-        return File.createTempFile("up", ".part", tmpDir)
+        return File.createTempFile("upload_", ".part", tmpDir)
     }
 
     /** فایل موقت را با نام یکتا به پوشهٔ انتقال منتقل می‌کند. نام نهایی یا null در صورت خطا. */
@@ -57,16 +57,18 @@ object TransferStorage {
     fun importUri(context: Context, uri: Uri): String? {
         val dir = downloadDir(context)
         val name = displayName(context, uri)
-        val temp = newTempFile(dir)
+        var temp: File? = null
         return try {
+            val file = newTempFile(dir)
+            temp = file
             val input = context.contentResolver.openInputStream(uri) ?: throw IOException("بدون ورودی")
-            input.use { src -> temp.outputStream().use { out -> src.copyTo(out) } }
-            commit(dir, temp, name)?.name
+            input.use { src -> file.outputStream().use { out -> src.copyTo(out) } }
+            commit(dir, file, name)?.name
         } catch (e: Throwable) {
             Diagnostics.log("import", e, "uri=$uri")
             null
         } finally {
-            if (temp.exists()) temp.delete()
+            temp?.let { if (it.exists()) it.delete() }
         }
     }
 
