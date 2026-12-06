@@ -4,6 +4,7 @@ import android.content.res.AssetManager
 import android.net.Uri
 import android.util.Base64
 import com.k1adili.k1sync.data.TransferStorage
+import com.k1adili.k1sync.util.Diagnostics
 import fi.iki.elonen.NanoHTTPD
 import fi.iki.elonen.NanoHTTPD.IHTTPSession
 import fi.iki.elonen.NanoHTTPD.Method
@@ -49,7 +50,8 @@ class TransferServer(
     override fun serve(session: IHTTPSession): Response {
         val response = try {
             route(session)
-        } catch (_: Exception) {
+        } catch (e: Throwable) {
+            Diagnostics.log("serve", e, "uri=${session.uri}")
             text(Status.INTERNAL_ERROR, "خطای داخلی سرور.")
         }
         response.addHeader("Referrer-Policy", "no-referrer")
@@ -182,13 +184,15 @@ class TransferServer(
         }
         try {
             copyExactly(session.inputStream, temp, length)
-        } catch (_: IOException) {
+        } catch (e: Throwable) {
             temp.delete()
+            Diagnostics.log("upload", e, "name=$name length=$length")
             return error(Status.INTERNAL_ERROR, "دریافت فایل ناقص ماند (فضای حافظه یا اتصال را بررسی کنید).", closeConnection = true)
         }
         val saved = TransferStorage.commit(downloadDir, temp, name)
         if (saved == null) {
             temp.delete()
+            Diagnostics.log("commit", null, "rename failed name=$name")
             return error(Status.INTERNAL_ERROR, "ذخیرهٔ فایل ناموفق بود.")
         }
         onFilesChanged()

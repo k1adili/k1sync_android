@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.drawable.Icon
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
@@ -16,6 +17,7 @@ import com.k1adili.k1sync.data.Settings
 import com.k1adili.k1sync.data.TransferStorage
 import com.k1adili.k1sync.server.NetUtils
 import com.k1adili.k1sync.server.TransferServer
+import com.k1adili.k1sync.util.Diagnostics
 import kotlinx.coroutines.flow.update
 import java.io.IOException
 
@@ -68,7 +70,8 @@ class SyncService : Service() {
         )
         try {
             candidate.start(SOCKET_TIMEOUT_MS, false)
-        } catch (_: IOException) {
+        } catch (e: IOException) {
+            Diagnostics.log("start", e)
             ServerState.status.value = ServerStatus.Failed(
                 "پورت ${ServerState.PORT} در دسترس نیست. برنامه‌ای دیگر از آن استفاده می‌کند؟",
             )
@@ -128,7 +131,7 @@ class SyncService : Service() {
             .setContentTitle("K1 Sync فعال است")
             .setContentText("کامپیوتر می‌تواند از طریق مرورگر فایل ردوبدل کند.")
             .setContentIntent(openApp)
-            .addAction(Notification.Action.Builder(null, "توقف", stop).build())
+            .addAction(Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_notification), "توقف", stop).build())
             .setOngoing(true)
             .build()
         if (Build.VERSION.SDK_INT >= 34) {
@@ -142,7 +145,7 @@ class SyncService : Service() {
         const val ACTION_STOP = "com.k1adili.k1sync.STOP"
         private const val CHANNEL_ID = "k1sync_server"
         private const val NOTIFICATION_ID = 8585
-        private const val SOCKET_TIMEOUT_MS = 60_000
+        private const val SOCKET_TIMEOUT_MS = 120_000
         private const val WAKE_LOCK_TIMEOUT_MS = 4 * 60 * 60 * 1000L
     }
 }

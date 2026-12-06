@@ -3,6 +3,7 @@ package com.k1adili.k1sync.data
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.k1adili.k1sync.util.Diagnostics
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -61,7 +62,8 @@ object TransferStorage {
             val input = context.contentResolver.openInputStream(uri) ?: throw IOException("بدون ورودی")
             input.use { src -> temp.outputStream().use { out -> src.copyTo(out) } }
             commit(dir, temp, name)?.name
-        } catch (_: Exception) {
+        } catch (e: Throwable) {
+            Diagnostics.log("import", e, "uri=$uri")
             null
         } finally {
             if (temp.exists()) temp.delete()

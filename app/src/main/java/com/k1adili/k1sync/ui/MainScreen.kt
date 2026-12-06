@@ -15,7 +15,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -75,6 +78,7 @@ import com.k1adili.k1sync.ServerStatus
 import com.k1adili.k1sync.SyncService
 import com.k1adili.k1sync.data.TransferStorage
 import com.k1adili.k1sync.ui.theme.Spacing
+import com.k1adili.k1sync.util.Diagnostics
 import com.k1adili.k1sync.util.QrCode
 import com.k1adili.k1sync.util.formatSize
 import com.k1adili.k1sync.util.toPersianDigits
@@ -92,6 +96,10 @@ fun MainScreen(viewModel: MainViewModel) {
     val files by viewModel.files.collectAsStateWithLifecycle()
     val pin by viewModel.pin.collectAsStateWithLifecycle()
 
+    var diag by remember { mutableStateOf(Diagnostics.read()) }
+    var showDiag by remember { mutableStateOf(false) }
+    LaunchedEffect(status, files) { diag = Diagnostics.read() }
+
     var pendingExport by remember { mutableStateOf<String?>(null) }
     var pendingDelete by remember { mutableStateOf<String?>(null) }
 
@@ -108,7 +116,7 @@ fun MainScreen(viewModel: MainViewModel) {
     ) { startServer() } // با یا بدون مجوز اعلان، سرویس شروع می‌شود
 
     val pickFiles = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenMultipleDocuments(),
+        ActivityResultContracts.GetMultipleContents(),
     ) { uris -> viewModel.importFiles(uris) }
 
     val saveAs = rememberLauncherForActivityResult(
@@ -135,6 +143,23 @@ fun MainScreen(viewModel: MainViewModel) {
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+
+            if (diag.isNotBlank()) {
+                item {
+                    Card(
+                        shape = MaterialTheme.shapes.medium,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                    ) {
+                        Column(modifier = Modifier.padding(Spacing.l), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                            Text("یک خطا ثبت شده است.", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+                            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+                                FilledTonalButton(onClick = { showDiag = true }) { Text("نمایش گزارش", maxLines = 1) }
+                                TextButton(onClick = { Diagnostics.clear(); diag = "" }) { Text("پاک‌کردن", maxLines = 1) }
+                            }
+                        }
+                    }
+                }
             }
 
             item {
@@ -171,7 +196,10 @@ fun MainScreen(viewModel: MainViewModel) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text("پوشهٔ انتقال", style = MaterialTheme.typography.titleLarge)
-                    FilledTonalButton(onClick = { pickFiles.launch(arrayOf("*/*")) }) {
+                    FilledTonalButton(onClick = {
+                        runCatching { pickFiles.launch("*/*") }
+                            .onFailure { Diagnostics.log("picker", it) }
+                    }) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(Spacing.s))
                         Text("افزودن فایل", maxLines = 1)
@@ -203,6 +231,33 @@ fun MainScreen(viewModel: MainViewModel) {
 
             item { Footer() }
         }
+    }
+
+    if (showDiag) {
+        AlertDialog(
+            onDismissRequest = { showDiag = false },
+            title = { Text("گزارش خطا") },
+            text = {
+                SelectionContainer {
+                    Text(
+                        diag.takeLast(4000),
+                        modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            textDirection = TextDirection.Ltr,
+                            textAlign = TextAlign.Left,
+                        ),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    clipboard.setText(AnnotatedString(diag))
+                    scope.launch { snackbar.showSnackbar("کپی شد.") }
+                }) { Text("کپی") }
+            },
+            dismissButton = { TextButton(onClick = { showDiag = false }) { Text("بستن") } },
+        )
     }
 
     pendingDelete?.let { name ->
