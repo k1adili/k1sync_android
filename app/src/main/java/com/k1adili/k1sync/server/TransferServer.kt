@@ -42,6 +42,10 @@ class TransferServer(
     }
     private val fontCache = ConcurrentHashMap<String, ByteArray>()
 
+    // جلوگیری از حدس زدن مسیر کوتاه: پس از چند مسیر غلط، آن IP موقتاً مسدود می‌شود
+    private val pathMisses = ConcurrentHashMap<String, Int>()
+    private val blockedUntil = ConcurrentHashMap<String, Long>()
+
     // محدودیت تلاش ناموفق برای PIN
     private var failures = 0
     private var lockedUntil = 0L
@@ -62,6 +66,13 @@ class TransferServer(
         if (!NetUtils.isLocalAddress(session.remoteIpAddress.orEmpty())) {
             return text(Status.FORBIDDEN, "403")
         }
+        val ip = session.remoteIpAddress.orEmpty()
+        val now = System.currentTimeMillis()
+        blockedUntil[ip]?.let { until ->
+            if (now < until) return text(Status.FORBIDDEN, "403")
+            blockedUntil.remove(ip)
+            pathMisses.remove(ip)
+        }
         val uri = session.uri
         val method = session.method
 
@@ -73,7 +84,14 @@ class TransferServer(
         if (uri == prefix) {
             return redirect("$prefix/")
         }
-        if (!uri.startsWith("$prefix/")) return text(Status.NOT_FOUND, "404")
+        if (!uri.startsWith("$prefix/")) {
+            if (uri != "/favicon.ico") {
+                val count = pathMisses.merge(ip, 1) { a, b -> a + b } ?: 1
+                if (count >= MAX_PATH_MISSES) blockedUntil[ip] = now + PATH_BLOCK_MILLIS
+            }
+            return text(Status.NOT_FOUND, "404")
+        }
+        pathMisses.remove(ip)
         val sub = uri.removePrefix(prefix) // همیشه با «/» شروع می‌شود
 
         if (sub == "/" && method == Method.GET) return index()
@@ -275,12 +293,18 @@ class TransferServer(
         private const val MAX_JSON_BYTES = 4096
         private const val MAX_FAILURES = 5
         private const val LOCK_MILLIS = 60_000L
+        private const val MAX_PATH_MISSES = 15
+        private const val PATH_BLOCK_MILLIS = 5 * 60_000L
+        private const val PATH_LENGTH = 5
+        // بدون حروف شبیه هم (۰/o، ۱/l/i) تا تایپ روی کامپیوتر راحت باشد
+        private const val PATH_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
 
-        /** معادل secrets.token_urlsafe(32). */
+        /** مسیر کوتاه ۵ کاراکتری (حدود ۲۸ میلیون حالت) به‌جای token_urlsafe(32). */
         fun generateAccessPath(): String {
-            val bytes = ByteArray(32)
-            SecureRandom().nextBytes(bytes)
-            return Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+            val random = SecureRandom()
+            return buildString {
+                repeat(PATH_LENGTH) { append(PATH_ALPHABET[random.nextInt(PATH_ALPHABET.length)]) }
+            }
         }
     }
 }
